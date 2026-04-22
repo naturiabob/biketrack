@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="BikeTrack" />
+  <title>BikeTrack</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --border: #1e1e1e;
+      --accent: #c8f135;
+      --accent2: #35f1c8;
+      --text: #f0f0f0;
+      --muted: #555;
+      --danger: #ff4444;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Mono', monospace;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ── LAYOUT ── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+
+    /* ── HEADER ── */
+    #header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      z-index: 10;
+      flex-shrink: 0;
+    }
+    #header h1 {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 28px;
+      letter-spacing: 3px;
+      color: var(--accent);
+    }
+    #status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    #status-dot.active { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.5s infinite; }
+    #status-dot.paused { background: #ffaa00; box-shadow: 0 0 8px #ffaa00; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      z-index: 1;
+    }
+    .leaflet-tile-pane { filter: brightness(0.85) saturate(0.7); }
+    .leaflet-container { background: #111; }
+
+    /* ── STATS BAR ── */
+    #stats {
+      display: flex;
+      justify-content: space-around;
+      padding: 10px 8px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .stat {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .stat-value {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 26px;
+      letter-spacing: 1px;
+      color: var(--text);
+      line-height: 1;
+    }
+    .stat-value.highlight { color: var(--accent); }
+    .stat-label {
+      font-size: 9px;
+      color: var(--muted);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+    .stat-divider {
+      width: 1px;
+      background: var(--border);
+      align-self: stretch;
+      margin: 4px 0;
+    }
+
+    /* ── CONTROLS ── */
+    #controls {
+      display: flex;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 14px 0;
+      border: none;
+      border-radius: 6px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn:active { transform: scale(0.97); }
+
+    #btn-start {
+      background: var(--accent);
+      color: #0a0a0a;
+    }
+    #btn-start:hover { background: #d4ff40; }
+    #btn-start.recording {
+      background: var(--danger);
+      color: white;
+    }
+
+    #btn-pause {
+      background: var(--border);
+      color: var(--muted);
+      flex: 0 0 auto;
+      width: 50px;
+      padding: 0;
+      font-size: 18px;
+    }
+    #btn-pause.active {
+      background: #1e1e1e;
+      color: #ffaa00;
+    }
+
+    #btn-save {
+      background: transparent;
+      color: var(--accent2);
+      border: 1px solid var(--accent2);
+      flex: 0 0 auto;
+      padding: 14px 18px;
+    }
+    #btn-save:hover { background: rgba(53,241,200,0.08); }
+    #btn-save:disabled { opacity: 0.25; cursor: default; }
+
+    /* ── CENTER MAP BTN ── */
+    #btn-center {
+      position: absolute;
+      bottom: 200px;
+      right: 16px;
+      z-index: 999;
+      width: 42px; height: 42px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    #btn-center:active { transform: scale(0.93); }
+
+    /* ── TOAST ── */
+    #toast {
+      position: absolute;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-20px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 4px;
+      font-size: 11px;
+      letter-spacing: 1px;
+      opacity: 0;
+      transition: all 0.3s;
+      z-index: 9999;
+      white-space: nowrap;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── MODAL HISTORIAL ── */
+    #modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.85);
+      z-index: 5000;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    #modal-overlay.open { display: block; }
+    #modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+    #modal h2 {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 22px;
+      letter-spacing: 3px;
+      color: var(--accent);
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    #modal h2 button {
+      background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer;
+    }
+    .ride-card {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .ride-card-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .ride-date { font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+    .ride-stats { display: flex; gap: 16px; }
+    .ride-stat span:first-child {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 18px;
+      color: var(--accent);
+    }
+    .ride-stat span:last-child { font-size: 9px; color: var(--muted); letter-spacing: 1px; display: block; }
+    .btn-del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+    .btn-del:hover { color: var(--danger); }
+    #no-rides { color: var(--muted); font-size: 11px; text-align: center; padding: 20px 0; }
+
+    /* ── HISTORY TOGGLE ── */
+    #btn-history {
+      position: absolute;
+      bottom: 200px;
+      left: 16px;
+      z-index: 999;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 11px;
+      letter-spacing: 1px;
+      padding: 10px 12px;
+      cursor: pointer;
+      font-family: 'DM Mono', monospace;
+    }
+
+    /* Leaflet overrides */
+    .leaflet-control-zoom { display: none; }
+    .leaflet-bottom.leaflet-right { display: none; }
+
+    /* iOS safe area */
+    @supports (padding-bottom: env(safe-area-inset-bottom)) {
+      #controls { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <div id="header">
+    <h1>BikeTrack</h1>
+    <div id="status-dot"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <div id="stats">
+    <div class="stat">
+      <div class="stat-value highlight" id="stat-dist">0.00</div>
+      <div class="stat-label">km</div>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat">
+      <div class="stat-value" id="stat-time">00:00</div>
+      <div class="stat-label">tiempo</div>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat">
+      <div class="stat-value" id="stat-speed">0.0</div>
+      <div class="stat-label">km/h</div>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat">
+      <div class="stat-value" id="stat-avg">0.0</div>
+      <div class="stat-label">prom km/h</div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button class="btn" id="btn-start" onclick="toggleRecording()">INICIAR</button>
+    <button class="btn" id="btn-pause" onclick="togglePause()" disabled>⏸</button>
+    <button class="btn" id="btn-save" onclick="saveRide()" disabled>GUARDAR</button>
+  </div>
+</div>
+
+<button id="btn-center" onclick="centerMap()" title="Centrar mapa">⊕</button>
+<button id="btn-history" onclick="openHistory()">HISTORIAL</button>
+<div id="toast"></div>
+
+<!-- MODAL HISTORIAL -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h2>HISTORIAL <button onclick="closeHistory()">✕</button></h2>
+    <div id="history-list"></div>
+  </div>
+</div>
+
+<script>
+// ── ESTADO ──────────────────────────────────────────────
+let map, userMarker, routeLine, accuracyCircle;
+let watchId = null;
+let recording = false;
+let paused = false;
+let routePoints = [];
+let totalDistance = 0;
+let startTime = null;
+let elapsedBeforePause = 0;
+let pauseStart = null;
+let timerInterval = null;
+let lastPoint = null;
+let currentSpeed = 0;
+let mapInitialized = false;
+
+// ── MAPA ────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', {
+    zoomControl: false,
+    attributionControl: false
+  }).setView([-34.6037, -58.3816], 15);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  // Estilo del marcador de posición
+  userMarker = L.circleMarker([0,0], {
+    radius: 9,
+    fillColor: '#c8f135',
+    color: '#0a0a0a',
+    weight: 3,
+    fillOpacity: 1
+  });
+
+  accuracyCircle = L.circle([0,0], {
+    radius: 0,
+    color: '#c8f135',
+    fillColor: '#c8f135',
+    fillOpacity: 0.05,
+    weight: 1
+  });
+
+  routeLine = L.polyline([], {
+    color: '#c8f135',
+    weight: 4,
+    opacity: 0.85,
+    lineJoin: 'round',
+    lineCap: 'round'
+  }).addTo(map);
+
+  mapInitialized = true;
+  getInitialPosition();
+}
+
+function getInitialPosition() {
+  if (!navigator.geolocation) {
+    toast('GPS no disponible en este dispositivo');
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const latlng = [pos.coords.latitude, pos.coords.longitude];
+    map.setView(latlng, 16);
+    userMarker.setLatLng(latlng).addTo(map);
+    accuracyCircle.setLatLng(latlng).setRadius(pos.coords.accuracy).addTo(map);
+  }, err => {
+    toast('Activá el GPS para continuar');
+  }, { enableHighAccuracy: true, timeout: 10000 });
+}
+
+function centerMap() {
+  if (userMarker && userMarker._latlng) {
+    const ll = userMarker.getLatLng();
+    if (ll.lat !== 0) map.setView(ll, map.getZoom());
+  }
+}
+
+// ── GPS TRACKING ─────────────────────────────────────────
+function startTracking() {
+  if (!navigator.geolocation) { toast('GPS no disponible'); return; }
+  watchId = navigator.geolocation.watchPosition(onPosition, onGPSError, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 10000
+  });
+}
+
+function stopTracking() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+}
+
+function onPosition(pos) {
+  const { latitude, longitude, accuracy, speed } = pos.coords;
+  const latlng = L.latLng(latitude, longitude);
+
+  userMarker.setLatLng(latlng);
+  accuracyCircle.setLatLng(latlng).setRadius(accuracy);
+
+  if (!userMarker._map) userMarker.addTo(map);
+  if (!accuracyCircle._map) accuracyCircle.addTo(map);
+
+  // Velocidad actual
+  currentSpeed = speed != null ? speed * 3.6 : 0;
+  document.getElementById('stat-speed').textContent = currentSpeed.toFixed(1);
+
+  if (!recording || paused) return;
+
+  // Filtrar puntos con mucha imprecisión
+  if (accuracy > 50 && routePoints.length > 0) return;
+
+  routePoints.push([latitude, longitude]);
+  routeLine.setLatLngs(routePoints);
+
+  // Distancia
+  if (lastPoint) {
+    const d = latlng.distanceTo(lastPoint) / 1000;
+    if (d > 0.003) { // filtrar micro-movimientos < 3m
+      totalDistance += d;
+      document.getElementById('stat-dist').textContent = totalDistance.toFixed(2);
+    }
+  }
+  lastPoint = latlng;
+
+  // Centrar mapa mientras graba
+  map.panTo(latlng, { animate: true, duration: 0.5 });
+}
+
+function onGPSError(err) {
+  if (err.code === 1) toast('Permiso de ubicación denegado');
+  else if (err.code === 2) toast('GPS no disponible');
+}
+
+// ── GRABACIÓN ───────────────────────────────────────────
+function toggleRecording() {
+  if (!recording) {
+    startRecording();
+  } else {
+    stopRecording();
+  }
+}
+
+function startRecording() {
+  recording = true;
+  paused = false;
+  routePoints = [];
+  totalDistance = 0;
+  lastPoint = null;
+  elapsedBeforePause = 0;
+  startTime = Date.now();
+
+  routeLine.setLatLngs([]);
+  document.getElementById('stat-dist').textContent = '0.00';
+  document.getElementById('stat-avg').textContent = '0.0';
+
+  startTracking();
+  startTimer();
+
+  document.getElementById('btn-start').textContent = 'DETENER';
+  document.getElementById('btn-start').classList.add('recording');
+  document.getElementById('btn-pause').disabled = false;
+  document.getElementById('btn-pause').classList.add('active');
+  document.getElementById('btn-save').disabled = true;
+  document.getElementById('status-dot').className = 'active';
+
+  toast('Recorrido iniciado');
+}
+
+function stopRecording() {
+  recording = false;
+  paused = false;
+  stopTracking();
+  stopTimer();
+
+  document.getElementById('btn-start').textContent = 'NUEVO';
+  document.getElementById('btn-start').classList.remove('recording');
+  document.getElementById('btn-pause').disabled = true;
+  document.getElementById('btn-pause').classList.remove('active');
+  document.getElementById('btn-pause').textContent = '⏸';
+  document.getElementById('btn-save').disabled = routePoints.length < 2;
+  document.getElementById('status-dot').className = '';
+
+  toast('Recorrido finalizado');
+}
+
+function togglePause() {
+  if (!recording) return;
+  if (!paused) {
+    paused = true;
+    pauseStart = Date.now();
+    stopTimer();
+    document.getElementById('btn-pause').textContent = '▶';
+    document.getElementById('status-dot').className = 'paused';
+    toast('Pausado');
+  } else {
+    paused = false;
+    elapsedBeforePause += Date.now() - pauseStart;
+    startTimer();
+    document.getElementById('btn-pause').textContent = '⏸';
+    document.getElementById('status-dot').className = 'active';
+    toast('Reanudado');
+  }
+}
+
+// ── TIMER ────────────────────────────────────────────────
+function startTimer() {
+  if (!startTime) startTime = Date.now();
+  timerInterval = setInterval(updateTimer, 1000);
+}
+
+function stopTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+}
+
+function updateTimer() {
+  const elapsed = Date.now() - startTime - elapsedBeforePause;
+  const secs = Math.floor(elapsed / 1000);
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+
+  const display = h > 0
+    ? `${pad(h)}:${pad(m)}:${pad(s)}`
+    : `${pad(m)}:${pad(s)}`;
+
+  document.getElementById('stat-time').textContent = display;
+
+  // Velocidad promedio
+  const hours = elapsed / 3600000;
+  const avg = hours > 0 ? totalDistance / hours : 0;
+  document.getElementById('stat-avg').textContent = avg.toFixed(1);
+}
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+// ── GUARDAR ──────────────────────────────────────────────
+function saveRide() {
+  if (routePoints.length < 2) { toast('No hay recorrido para guardar'); return; }
+
+  const elapsed = Date.now() - startTime - elapsedBeforePause;
+  const timeStr = document.getElementById('stat-time').textContent;
+  const avgSpeed = (elapsed / 3600000) > 0 ? totalDistance / (elapsed / 3600000) : 0;
+
+  const ride = {
+    id: Date.now(),
+    date: new Date().toLocaleString('es-AR'),
+    distance: totalDistance.toFixed(2),
+    time: timeStr,
+    avgSpeed: avgSpeed.toFixed(1),
+    points: routePoints
+  };
+
+  const rides = getSavedRides();
+  rides.unshift(ride);
+  localStorage.setItem('biketrack_rides', JSON.stringify(rides));
+
+  toast('Recorrido guardado ✓');
+  document.getElementById('btn-save').disabled = true;
+
+  // Reset
+  recording = false;
+  routePoints = [];
+  totalDistance = 0;
+  document.getElementById('stat-dist').textContent = '0.00';
+  document.getElementById('stat-time').textContent = '00:00';
+  document.getElementById('stat-avg').textContent = '0.0';
+  document.getElementById('btn-start').textContent = 'INICIAR';
+  document.getElementById('btn-start').classList.remove('recording');
+}
+
+function getSavedRides() {
+  try { return JSON.parse(localStorage.getItem('biketrack_rides') || '[]'); }
+  catch { return []; }
+}
+
+// ── HISTORIAL ─────────────────────────────────────────────
+function openHistory() {
+  const rides = getSavedRides();
+  const list = document.getElementById('history-list');
+
+  if (rides.length === 0) {
+    list.innerHTML = '<div id="no-rides">Todavía no guardaste ningún recorrido</div>';
+  } else {
+    list.innerHTML = rides.map(r => `
+      <div class="ride-card" id="ride-${r.id}">
+        <div class="ride-card-header">
+          <span class="ride-date">${r.date}</span>
+          <button class="btn-del" onclick="deleteRide(${r.id})">✕</button>
+        </div>
+        <div class="ride-stats">
+          <div class="ride-stat">
+            <span>${r.distance}</span>
+            <span>km</span>
+          </div>
+          <div class="ride-stat">
+            <span>${r.time}</span>
+            <span>tiempo</span>
+          </div>
+          <div class="ride-stat">
+            <span>${r.avgSpeed}</span>
+            <span>km/h prom</span>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeHistory() {
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+function deleteRide(id) {
+  let rides = getSavedRides().filter(r => r.id !== id);
+  localStorage.setItem('biketrack_rides', JSON.stringify(rides));
+  document.getElementById(`ride-${id}`)?.remove();
+  if (rides.length === 0) {
+    document.getElementById('history-list').innerHTML = '<div id="no-rides">Todavía no guardaste ningún recorrido</div>';
+  }
+}
+
+// ── TOAST ────────────────────────────────────────────────
+let toastTimeout;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ── INIT ─────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  initMap();
+
+  // Cerrar modal al tocar overlay
+  document.getElementById('modal-overlay').addEventListener('click', e => {
+    if (e.target === document.getElementById('modal-overlay')) closeHistory();
+  });
+});
+
+// Evitar que se apague la pantalla si es posible
+let wakeLock = null;
+async function requestWakeLock() {
+  if ('wakeLock' in navigator) {
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  }
+}
+document.addEventListener('visibilitychange', async () => {
+  if (wakeLock !== null && document.visibilityState === 'visible') requestWakeLock();
+});
+</script>
+</body>
+</html>
